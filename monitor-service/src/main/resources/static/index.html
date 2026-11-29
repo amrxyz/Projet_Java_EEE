@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Moniteur des philosophes</title>
+<style>
+  body { font-family: sans-serif; margin: 20px; background: #f4f4f4; }
+  #alerte { display: none; background: #c62828; color: white; padding: 10px; font-weight: bold; }
+  .philo { display: inline-block; background: white; padding: 10px; margin: 5px; width: 150px; border-left: 6px solid #1e88e5; }
+  .A_FAIM { border-color: #fb8c00; } .MANGE { border-color: #43a047; }
+  td, th { border: 1px solid #ccc; padding: 3px 8px; font-size: 13px; }
+</style>
+</head>
+<body>
+<h1>Dîner des philosophes</h1>
+<p id="stats"></p>
+<button onclick="fetch('/etat', {method: 'DELETE'})">Remettre à zéro</button>
+<div id="alerte">Interblocage suspecté : tous ont faim, chacun tient une fourchette, plus rien ne bouge.</div>
+<div id="philos"></div>
+<h3>Derniers événements reçus</h3>
+<table><tr><th>Philosophe</th><th>Type</th><th>Horloge</th><th>Fourchette</th></tr><tbody id="evenements"></tbody></table>
+<script>
+// Toutes les 500 ms : GET /etat puis on redessine
+setInterval(() => fetch('/etat').then(r => r.json()).then(d => {
+  stats.textContent = 'Mangent maintenant : ' + d.mangentMaintenant + '  |  Max en même temps : ' + d.maxMangentEnMemeTemps
+    + '  |  Fourchettes partagées par deux philosophes (conflits) : ' + (d.conflits.join(', ') || 'aucune');
+  alerte.style.display = d.interblocage ? 'block' : 'none';
+  philos.innerHTML = d.philosophes.map(p => `<div class="philo ${p.etat}"><b>Philosophe ${p.id}</b><br>${p.etat}
+    <br>Repas : ${p.repas}<br>Fourchettes : ${p.fourchettes.join(', ') || '-'}<br>Horloge : ${p.horloge}
+    ${p.trous ? '<br>Manquants : ' + p.trous : ''}</div>`).join('');
+  evenements.innerHTML = d.derniers.reverse().map(e =>
+    `<tr><td>${e.philosophe}</td><td>${e.type}</td><td>${e.horloge}</td><td>${e.fourchette || ''}</td></tr>`).join('');
+}), 500);
+</script>
+</body>
+</html>
