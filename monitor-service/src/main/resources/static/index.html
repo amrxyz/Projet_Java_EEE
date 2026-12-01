@@ -2,35 +2,298 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Moniteur des philosophes</title>
+<link rel="icon" href="data:,">
 <style>
-  body { font-family: sans-serif; margin: 20px; background: #f4f4f4; }
-  #alerte { display: none; background: #c62828; color: white; padding: 10px; font-weight: bold; }
-  .philo { display: inline-block; background: white; padding: 10px; margin: 5px; width: 150px; border-left: 6px solid #1e88e5; }
-  .A_FAIM { border-color: #fb8c00; } .MANGE { border-color: #43a047; }
-  td, th { border: 1px solid #ccc; padding: 3px 8px; font-size: 13px; }
+  :root { --texte: #1f2933; --doux: #4b5866; --gris: #7a8693; --bord: #cfd6df; --fond: #f2f4f7; --surface: #ffffff; --surface2: #eef1f5;
+          --ok: #059669; --faim: #d97706; --ko: #e11d48; --prise: #2563eb; }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, "Segoe UI", sans-serif; margin: 0; padding: 16px 22px 30px; background: var(--fond); color: var(--texte); }
+  header { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 12px; }
+  h1 { margin: 0; font-size: 22px; }
+  .pastille { font-size: 12px; font-weight: 700; padding: 3px 11px; border-radius: 999px; color: #fff; background: var(--ok); }
+  .pastille.pause { background: #607d8b; } .pastille.ralenti { background: var(--faim); } .pastille.erreur { background: var(--ko); }
+  #commandes { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; background: var(--surface); border: 1px solid var(--bord); border-radius: 10px; padding: 8px 12px; margin-bottom: 14px; }
+  button { font: inherit; font-size: 13px; padding: 6px 12px; border: 1px solid #b8c0cc; border-radius: 8px; background: #fff; cursor: pointer; }
+  button:hover { background: var(--surface2); } button.actif { background: var(--texte); color: #fff; border-color: var(--texte); }
+  button.principal { font-weight: 700; min-width: 104px; }
+  button.attention { border-color: var(--faim); color: var(--faim); font-weight: 700; box-shadow: 0 0 0 3px rgba(217, 119, 6, .25); }
+  .sep { width: 1px; align-self: stretch; background: var(--bord); margin: 0 4px; }
+  #rythme { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--gris); } #rythme.inactif { opacity: .45; }
+  #corps { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+  .panneau { background: var(--surface); border: 1px solid var(--bord); border-radius: 12px; padding: 14px 16px; }
+  #gauche { flex: 0 1 560px; min-width: 320px; } #droite { flex: 1 1 340px; min-width: 300px; }
+  .etat-pill { display: inline-block; font-size: 13px; font-weight: 700; padding: 4px 12px; border-radius: 999px; background: rgba(5, 150, 105, .14); color: var(--ok); }
+  .etat-pill.ko { background: rgba(225, 29, 72, .14); color: var(--ko); }
+  #compteurs { display: flex; gap: 22px; margin: 12px 0 2px; }
+  #compteurs div { display: flex; flex-direction: column; } #compteurs b { font-size: 20px; } #compteurs span { font-size: 12px; color: var(--gris); }
+  #scene { display: block; width: 100%; max-width: 520px; margin: 4px auto 0; }
+  #scene text { text-anchor: middle; }
+  .t-fort { font-size: 13px; font-weight: 800; fill: var(--texte); } .t-doux { font-size: 10.5px; fill: var(--doux); } .t-mini { font-size: 8.5px; font-weight: 700; fill: var(--gris); }
+  .t-perdu { font-size: 9.5px; font-weight: 800; fill: var(--ko); }
+  .plateau { fill: var(--surface2); stroke: var(--bord); stroke-width: 1.5; }
+  .philo { fill: var(--surface); stroke: var(--bord); stroke-width: 3; transition: fill .4s, stroke .4s; }
+  .philo.faim { stroke: var(--faim); fill: rgba(217, 119, 6, .12); } .philo.mange { stroke: var(--ok); fill: rgba(5, 150, 105, .16); }
+  .philo.ko { stroke: var(--ko); fill: rgba(225, 29, 72, .14); }
+  .mobile { transition: transform .45s cubic-bezier(.3, .8, .3, 1); }
+  .fourchette circle { fill: var(--surface); stroke: var(--gris); stroke-width: 1.5; }
+  .fourchette path { fill: none; stroke: var(--gris); stroke-width: 1.7; stroke-linecap: round; }
+  .fourchette text { font-size: 8.5px; font-weight: 800; fill: var(--gris); }
+  .fourchette.prise circle { fill: var(--prise); stroke: var(--prise); } .fourchette.prise path { stroke: #fff; } .fourchette.prise text { fill: var(--prise); }
+  .fourchette.ko circle { fill: var(--ko); stroke: var(--ko); stroke-width: 5; } .fourchette.ko path { stroke: #fff; } .fourchette.ko text { fill: var(--ko); }
+  .note { font-size: 12.5px; color: var(--gris); margin: 6px 0 0; line-height: 1.4; }
+  #droite h2 { margin: 0 0 8px; font-size: 15px; }
+  #journal { list-style: none; margin: 0; padding: 0; max-height: 600px; overflow-y: auto; }
+  #journal li { display: flex; gap: 10px; padding: 5px 4px; border-bottom: 1px solid var(--surface2); font-size: 14px; }
+  #journal li .h { margin-left: auto; font-size: 12px; color: var(--gris); white-space: nowrap; }
+  #journal li.recent { font-weight: 700; background: #fff8e1; } #journal li.ko { color: var(--ko); font-weight: 700; } #journal li.ok { color: var(--ok); }
+  #journal li.vide { color: var(--gris); }
+  #alerte { display: none; background: var(--ko); color: #fff; padding: 10px 14px; font-weight: 700; border-radius: 8px; margin-bottom: 12px; }
 </style>
 </head>
 <body>
-<h1>Dîner des philosophes</h1>
-<p id="stats"></p>
-<button onclick="fetch('/etat', {method: 'DELETE'})">Remettre à zéro</button>
-<div id="alerte">Interblocage suspecté : tous ont faim, chacun tient une fourchette, plus rien ne bouge.</div>
-<div id="philos"></div>
-<h3>Derniers événements reçus</h3>
-<table><tr><th>Philosophe</th><th>Type</th><th>Horloge</th><th>Fourchette</th></tr><tbody id="evenements"></tbody></table>
+<header>
+  <h1>Dîner des philosophes</h1>
+  <span class="pastille" id="badge">...</span>
+</header>
+<div id="alerte">Interblocage : tous ont faim, chacun tient une fourchette, plus rien ne bouge.</div>
+
+<div id="commandes">
+  <button class="principal" id="bPause" title="Raccourci : barre d'espace">Pause</button>
+  <button id="bPrec" title="Raccourci : flèche gauche">Précédent</button>
+  <button id="bSuiv" title="Raccourci : flèche droite">Suivant</button>
+  <span class="sep"></span>
+  <button id="bDirect">Direct</button>
+  <button id="bRalenti">Ralenti</button>
+  <span id="rythme"><input type="range" id="cadence" min="200" max="3000" step="100" value="1000"><span id="cadenceTexte"></span></span>
+  <span class="sep"></span>
+  <button id="bZero">Remettre à zéro</button>
+</div>
+
+<div id="corps">
+  <div class="panneau" id="gauche">
+    <span class="etat-pill" id="etat">En attente</span>
+    <div id="compteurs"></div>
+    <svg id="scene" viewBox="0 0 340 340"></svg>
+    <p class="note">Horloge : compteur propre à chaque philosophe, qui augmente de 1 à chaque événement. Le moniteur s'en sert pour remettre l'historique dans l'ordre et repérer un événement perdu (le compteur saute un numéro).</p>
+  </div>
+  <div class="panneau" id="droite">
+    <h2>Journal : ce qui vient de se passer</h2>
+    <ul id="journal"></ul>
+  </div>
+</div>
+
 <script>
-// Toutes les 500 ms : GET /etat puis on redessine
-setInterval(() => fetch('/etat').then(r => r.json()).then(d => {
-  stats.textContent = 'Mangent maintenant : ' + d.mangentMaintenant + '  |  Max en même temps : ' + d.maxMangentEnMemeTemps
-    + '  |  Fourchettes partagées par deux philosophes (conflits) : ' + (d.conflits.join(', ') || 'aucune');
-  alerte.style.display = d.interblocage ? 'block' : 'none';
-  philos.innerHTML = d.philosophes.map(p => `<div class="philo ${p.etat}"><b>Philosophe ${p.id}</b><br>${p.etat}
-    <br>Repas : ${p.repas}<br>Fourchettes : ${p.fourchettes.join(', ') || '-'}<br>Horloge : ${p.horloge}
-    ${p.trous ? '<br>Manquants : ' + p.trous : ''}</div>`).join('');
-  evenements.innerHTML = d.derniers.reverse().map(e =>
-    `<tr><td>${e.philosophe}</td><td>${e.type}</td><td>${e.horloge}</td><td>${e.fourchette || ''}</td></tr>`).join('');
-}), 500);
+const $ = id => document.getElementById(id);
+const AVANT = { HUNGRY: 'PENSE', EATING: 'A_FAIM', DONE: 'MANGE', PREND_FOURCHETTE: 'A_FAIM', REND_FOURCHETTE: 'MANGE' };
+const CENTRE = 170, R_PHILO = 118, R_FOURCHETTE = 74, LIGNES = 20;
+
+let journal = [];            // tous les événements reçus, dans l'ordre d'arrivée
+let vus = new Set(), base = {}, premiere = {}, maxH = {}, decalageRepas = {}, maxId = 0;
+let curseur = 0, enPause = false, mode = 'direct', cadence = 1000, acc = 0;
+let serveur = null, erreur = false, version = 0, derniereVersion = '', sceneN = 0;
+
+let heures = [];             // heure d'arrivée de chaque événement (sert à repérer un silence de plus de 3 s)
+// Nouvelle exécution (autre mode lancé, remise à zéro) : on repart de zéro ET en direct,
+// sinon une pause ou un ralenti laissé dans l'onglet ferait croire que rien ne se passe.
+function reinitialiser() { journal = []; heures = []; vus = new Set(); base = {}; premiere = {}; maxH = {}; decalageRepas = {}; maxId = 0; curseur = 0; acc = 0; enPause = false; mode = 'direct'; jetonsVu = false; tenuesVues = {}; }
+
+// Mode jetons : un philosophe mange avec deux fourchettes qui ne sont pas voisines (i et i+1, ou 1 et la dernière)
+let jetonsVu = false, tenuesVues = {};
+function ajouter(e) {
+  journal.push(e); heures.push(Date.now());
+  const p = e.philosophe, tv = tenuesVues[p] = tenuesVues[p] || new Set();
+  if (e.type === 'PREND_FOURCHETTE') tv.add(e.fourchette); else if (e.type === 'REND_FOURCHETTE') tv.delete(e.fourchette);
+  else if (e.type === 'EATING' && tv.size === 2) { const [a, b] = [...tv].sort((x, y) => x - y); if (b !== a + 1 && a !== 1) jetonsVu = true; }
+  maxId = Math.max(maxId, p, e.fourchette || 0);
+  maxH[p] = Math.max(maxH[p] || 0, e.horloge);
+  if (!base[p]) base[p] = { etat: AVANT[e.type] || null, fourch: new Set() };
+  if (e.fourchette && premiere[p + ':' + e.fourchette] === undefined) {
+    premiere[p + ':' + e.fourchette] = e.type;
+    if (e.type === 'REND_FOURCHETTE') base[p].fourch.add(e.fourchette);   // elle était déjà tenue avant qu'on la voie
+  }
+}
+
+function synchroniser(d) {
+  const recule = d.philosophes.some(p => (maxH[p.id] || 0) > p.horloge);       // le moniteur a redémarré ou a été remis à zéro
+  if (recule || (d.philosophes.length === 0 && journal.length > 0)) reinitialiser();
+  for (const e of d.derniers) {
+    const cle = e.philosophe + '|' + e.horloge + '|' + e.type + '|' + e.fourchette;
+    if (!vus.has(cle)) { vus.add(cle); ajouter(e); }
+  }
+  for (const p of d.philosophes) {
+    maxId = Math.max(maxId, p.id);
+    if (decalageRepas[p.id] === undefined) decalageRepas[p.id] = p.repas - journal.filter(e => e.philosophe === p.id && e.type === 'EATING').length;
+  }
+  serveur = d; version++;
+}
+
+// Rejoue le journal jusqu'à la position "jusqua" : état de la table à cet instant
+function calculer(jusqua) {
+  // au démarrage on garde 5 places à table tant que tout le monde n'est pas arrivé ; après 12 s on ne garde que ceux qu'on a vus
+  const n = !maxId ? 5 : (heures.length && Date.now() - heures[0] < 12000) ? Math.max(maxId, 5) : maxId, etat = {}, fourch = {}, repas = {}, horloge = {}, conflitA = [];
+  for (let id = 1; id <= n; id++) {
+    etat[id] = base[id] ? base[id].etat : null; fourch[id] = new Set(base[id] ? base[id].fourch : []); repas[id] = decalageRepas[id] || 0; horloge[id] = 0;
+  }
+  for (let i = 0; i < jusqua; i++) {
+    const e = journal[i], p = e.philosophe;
+    horloge[p] = e.horloge;
+    switch (e.type) {
+      case 'HUNGRY': etat[p] = 'A_FAIM'; break;
+      case 'EATING': etat[p] = 'MANGE'; repas[p]++; break;
+      case 'DONE': etat[p] = 'PENSE'; break;
+      case 'PREND_FOURCHETTE': {
+        const autres = []; for (let q = 1; q <= n; q++) if (q !== p && fourch[q].has(e.fourchette)) autres.push(q);
+        if (autres.length) conflitA[i] = 'CONFLIT : F' + e.fourchette + ' tenue par P' + autres[0] + ' et P' + p;
+        fourch[p].add(e.fourchette); break;
+      }
+      case 'REND_FOURCHETTE': fourch[p].delete(e.fourchette); break;
+    }
+  }
+  return { n, etat, fourch, repas, horloge, conflitA };
+}
+
+function texte(e) {
+  const p = 'P' + e.philosophe;
+  switch (e.type) {
+    case 'HUNGRY': return p + ' a faim';
+    case 'EATING': return p + ' mange';
+    case 'DONE': return p + ' a fini de manger';
+    case 'PREND_FOURCHETTE': return p + ' prend F' + e.fourchette;
+    case 'REND_FOURCHETTE': return p + ' rend F' + e.fourchette;
+    default: return p + ' : ' + e.type;
+  }
+}
+
+// ---- dessin de la table (comme dans la maquette) ----
+const angle = (i, n) => (i - 1) / n * 2 * Math.PI - Math.PI / 2;
+const placePhilo = (i, n) => ({ x: CENTRE + R_PHILO * Math.cos(angle(i, n)), y: CENTRE + R_PHILO * Math.sin(angle(i, n)) });
+const placeRepos = (f, n) => ({ x: CENTRE + R_FOURCHETTE * Math.cos(angle(f - 0.5, n)), y: CENTRE + R_FOURCHETTE * Math.sin(angle(f - 0.5, n)) });
+const rayon = n => Math.min(33, R_PHILO * Math.sin(Math.PI / n) * 0.9);
+
+function construireScene(n, avecFourchettes) {
+  sceneN = n + (avecFourchettes ? 0.5 : 0);
+  let h = `<circle cx="${CENTRE}" cy="${CENTRE}" r="62" class="plateau"/><text x="${CENTRE}" y="${CENTRE + 4}" class="t-doux" id="centre"></text>`;
+  for (let i = 1; i <= n; i++) {
+    const p = placePhilo(i, n);
+    h += `<g><circle cx="${p.x}" cy="${p.y}" r="${rayon(n)}" class="philo" id="ph${i}"/>
+      <text x="${p.x}" y="${p.y - 8}" class="t-fort">P${i}</text><text x="${p.x}" y="${p.y + 5}" class="t-doux" id="pe${i}"></text>
+      <text x="${p.x}" y="${p.y + 17}" class="t-mini" id="ph_h${i}"></text>
+      <text x="${p.x}" y="${p.y + rayon(n) + 13}" class="t-perdu" id="ph_p${i}"></text></g>`;
+  }
+  if (avecFourchettes) for (let f = 1; f <= n; f++) {
+    h += `<g class="mobile fourchette" id="fo${f}"><circle r="13"/><path d="M-4-8v5a4 4 0 0 0 8 0v-5M0-8v7M0 1v8"/><text y="23">F${f}</text></g>`;
+  }
+  $('scene').innerHTML = h;
+}
+
+function afficher() {
+  const S = calculer(curseur), n = S.n, retard = journal.length - curseur, enDirect = retard === 0;
+  const avecFourchettes = journal.some(e => e.fourchette > 0);
+  const sansSuperviseur = jetonsVu;
+
+  // barre de lecture
+  const badge = $('badge');
+  badge.className = 'pastille ' + (erreur ? 'erreur' : enPause ? 'pause' : mode === 'ralenti' ? 'ralenti' : '');
+  badge.textContent = erreur ? 'Moniteur injoignable'
+    : enPause ? 'PAUSE' + (retard ? ' : ' + retard + ' événement' + (retard > 1 ? 's' : '') + ' de retard' : '')
+    : mode === 'ralenti' ? 'RALENTI : ' + retard + ' événement' + (retard > 1 ? 's' : '') + ' de retard' : 'EN DIRECT';
+  $('bPause').textContent = enPause ? 'Reprendre' : 'Pause';
+  const enTempsReel = mode === 'direct' && !enPause;
+  $('bDirect').classList.toggle('actif', enTempsReel); $('bDirect').classList.toggle('attention', !enTempsReel);   // "Direct" clignote en orange quand on n'est pas en direct
+  $('bRalenti').classList.toggle('actif', mode === 'ralenti');
+  $('rythme').classList.toggle('inactif', mode !== 'ralenti');
+  $('cadenceTexte').textContent = 'un événement toutes les ' + (cadence / 1000).toFixed(1).replace('.', ',') + ' s';
+
+  // état global
+  const tenues = {}; for (let id = 1; id <= n; id++) S.fourch[id].forEach(f => (tenues[f] = tenues[f] || []).push(id));
+  const conflit = Object.keys(tenues).some(f => tenues[f].length > 1);
+  // interblocage : tous ont faim et tiennent une fourchette, et plus rien ne bouge depuis 3 s
+  const calme = curseur > 0 && ((curseur < journal.length ? heures[curseur] : Date.now()) - heures[curseur - 1] > 3000);
+  const bloque = calme && n > 1 && [...Array(n).keys()].every(k => S.etat[k + 1] === 'A_FAIM' && S.fourch[k + 1].size > 0);
+  const mangent = [...Array(n).keys()].filter(k => S.etat[k + 1] === 'MANGE').length;
+  $('alerte').style.display = (bloque || (serveur && serveur.interblocage && enDirect)) ? 'block' : 'none';
+  const pill = $('etat');
+  pill.className = 'etat-pill' + (bloque || conflit ? ' ko' : '');
+  pill.textContent = !journal.length ? 'En attente des philosophes' : bloque ? 'Interblocage : plus rien ne bouge' : conflit ? 'Conflit : fourchette partagée'
+    : avecFourchettes ? 'Exclusion respectée' : 'Libre';
+  const total = Object.values(S.repas).reduce((a, b) => a + b, 0);
+  $('compteurs').innerHTML = [['Repas', total], ['Mangent', mangent], ['Maximum', serveur ? serveur.maxMangentEnMemeTemps : 0], ['Conflits', serveur ? serveur.conflits.length : 0]]
+    .map(([l, v]) => `<div><b>${v}</b><span>${l}</span></div>`).join('');
+
+  // table
+  if (sceneN !== n + (avecFourchettes ? 0.5 : 0)) construireScene(n, avecFourchettes);
+  const poser = (el, x, y) => el.style.transform = `translate(${x}px, ${y}px)`;
+  for (let i = 1; i <= n; i++) {
+    const enConflit = [...S.fourch[i]].some(f => tenues[f].length > 1), e = S.etat[i];
+    $('ph' + i).setAttribute('class', 'philo ' + (bloque || enConflit ? 'ko' : e === 'MANGE' ? 'mange' : e === 'A_FAIM' ? 'faim' : ''));
+    $('pe' + i).textContent = bloque ? 'bloqué' : enConflit ? 'conflit' : e === 'MANGE' ? 'mange' : e === 'A_FAIM' ? 'a faim' : e === 'PENSE' ? 'pense' : 'en attente';
+    const srv = serveur && serveur.philosophes.find(q => q.id === i), manquants = srv ? srv.trous : 0;
+    $('ph_h' + i).textContent = S.horloge[i] ? 'horloge ' + S.horloge[i] : '';
+    $('ph_p' + i).textContent = manquants ? manquants + ' événement' + (manquants > 1 ? 's' : '') + ' perdu' + (manquants > 1 ? 's' : '') : '';
+  }
+  $('centre').textContent = !avecFourchettes ? 'sans fourchettes' : sansSuperviseur ? 'sans superviseur' : 'superviseur';
+  if (avecFourchettes) {
+    // une fourchette tenue se range juste devant celui qui la tient (côté table), les deux côte à côte ; libre, elle reste à sa place entre deux philosophes
+    const places = {};
+    for (let h = 1; h <= n; h++) {
+      const mes = [...S.fourch[h]].sort((a, b) => a - b), ph = placePhilo(h, n);
+      const L = Math.hypot(CENTRE - ph.x, CENTRE - ph.y) || 1, dx = (CENTRE - ph.x) / L, dy = (CENTRE - ph.y) / L;
+      mes.forEach((f, i) => {
+        const decalage = (i - (mes.length - 1) / 2) * 30;
+        (places[f] = places[f] || []).push({ x: ph.x + dx * (rayon(n) + 17) - dy * decalage, y: ph.y + dy * (rayon(n) + 17) + dx * decalage });
+      });
+    }
+    for (let f = 1; f <= n; f++) {
+      const ou = places[f]; let pos = placeRepos(f, n), classe = '';
+      if (ou) { pos = { x: ou.reduce((s, q) => s + q.x, 0) / ou.length, y: ou.reduce((s, q) => s + q.y, 0) / ou.length }; classe = ou.length > 1 ? 'ko' : 'prise'; }
+      $('fo' + f).setAttribute('class', 'mobile fourchette ' + classe); poser($('fo' + f), pos.x, pos.y);
+    }
+  }
+
+  // journal
+  const lignes = [];
+  for (let i = curseur - 1; i >= 0 && lignes.length < LIGNES; i--) {
+    const e = journal[i];
+    if (S.conflitA[i]) lignes.push(`<li class="ko"><span>${S.conflitA[i]}</span></li>`);
+    lignes.push(`<li class="${i === curseur - 1 ? 'recent' : e.type === 'EATING' ? 'ok' : ''}"><span>${texte(e)}</span><span class="h">horloge ${e.horloge}</span></li>`);
+  }
+  $('journal').innerHTML = lignes.join('') || '<li class="vide">Rien reçu pour l\'instant. Les philosophes sont-ils lancés ?</li>';
+}
+
+// ---- lecture : direct, ralenti, pause, pas à pas ----
+const PAS = 50;
+setInterval(() => {
+  if (!enPause) {
+    if (mode === 'direct') curseur = journal.length;
+    else { acc += PAS; while (acc >= cadence && curseur < journal.length) { curseur++; acc -= cadence; } if (curseur >= journal.length) acc = 0; }
+  }
+  const sig = [curseur, journal.length, enPause, mode, cadence, erreur, version].join('|');
+  if (sig !== derniereVersion) { derniereVersion = sig; afficher(); }
+}, PAS);
+// interroge le moniteur toutes les 0,3 s ; s'il ne répond pas (redémarrage), on ralentit à 2 s
+function interroger() {
+  fetch('/etat').then(r => r.json()).then(d => { erreur = false; synchroniser(d); }).catch(() => { erreur = true; version++; })
+    .finally(() => setTimeout(interroger, erreur ? 2000 : 300));
+}
+interroger();
+
+function pause() { enPause = !enPause; if (!enPause && mode === 'direct') curseur = journal.length; acc = 0; }
+function pas(delta) { enPause = true; curseur = Math.max(0, Math.min(journal.length, curseur + delta)); }
+$('bPause').onclick = pause;
+$('bPrec').onclick = () => pas(-1);
+$('bSuiv').onclick = () => pas(1);
+$('bDirect').onclick = () => { mode = 'direct'; enPause = false; curseur = journal.length; };
+$('bRalenti').onclick = () => { mode = 'ralenti'; enPause = false; acc = 0; };
+$('cadence').oninput = e => { cadence = +e.target.value; if (mode !== 'ralenti') { mode = 'ralenti'; enPause = false; acc = 0; } };
+$('bZero').onclick = () => fetch('/etat', { method: 'DELETE' }).then(() => { reinitialiser(); version++; });
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  if (e.code === 'Space') { e.preventDefault(); pause(); }
+  if (e.code === 'ArrowLeft') pas(-1);
+  if (e.code === 'ArrowRight') pas(1);
+});
 </script>
 </body>
 </html>

@@ -1,0 +1,67 @@
+COMMENT LANCER LE PROJET "DÎNER DES PHILOSOPHES"
+================================================
+
+AVANT DE COMMENCER
+  1. Ouvrir Docker Desktop et attendre qu'il soit démarré (Kafka tourne dedans).
+  2. Ouvrir PowerShell dans le dossier "projetjee".
+
+
+ÉTAPE 1 : compiler et tester (une seule fois, ou après une modification du code)
+
+    mvn clean verify
+
+  Ça doit finir par "BUILD SUCCESS" (48 tests). Si ça échoue parce qu'un fichier est
+  utilisé, c'est que le projet tourne encore : faire d'abord l'étape 4.
+
+
+ÉTAPE 2 : lancer un mode
+
+    & "C:\Program Files\Git\bin\bash.exe" scripts/start.sh MODE 5
+
+  Remplacer MODE par l'un de ces mots :
+
+    GATE          Partie 1    pas de fourchettes, tout le monde mange quand il veut
+    SUPERVISE     Partie 2    superviseur naïf : un interblocage ("Deadlock") peut survenir
+    SANS_VERROU   Partie 3.1  les deux fourchettes d'un coup, sans verrou : des conflits peuvent survenir
+    AVEC_VERROU   Partie 3.2  avec verrou : ni conflit ni interblocage
+    JETONS        Partie 3.3  sans superviseur, protocole par jetons entre philosophes
+
+  Le chiffre (5) est le nombre de philosophes. On peut mettre 3, 8... (2 minimum).
+  Plus il y en a, plus le démarrage est long (compter jusqu'à 1 minute pour 8).
+
+  Exemples :
+    & "C:\Program Files\Git\bin\bash.exe" scripts/start.sh JETONS 5
+    & "C:\Program Files\Git\bin\bash.exe" scripts/start.sh AVEC_VERROU 3
+
+  Pourquoi le chemin complet vers bash.exe ? Dans PowerShell, "bash" tout seul lance le bash
+  de WSL, qui n'a pas Docker : on obtient l'erreur "docker could not be found in this WSL 2
+  distro". Dans un terminal "Git Bash", on peut taper simplement : bash scripts/start.sh JETONS 5
+
+
+ÉTAPE 3 : regarder
+
+    http://localhost:8080      le tableau de bord (table, fourchettes, journal)
+
+  Attendre une quinzaine de secondes après le lancement.
+  Boutons de la page : Pause, Précédent, Suivant, Ralenti, Direct.
+
+  Calcul Master-Worker (partie 5), possible dans n'importe quel mode :
+
+    curl.exe "localhost:9001/master/degres?noeuds=1000&aretes=100000&taches=5&workers=5"
+
+
+ÉTAPE 4 : arrêter
+
+    & "C:\Program Files\Git\bin\bash.exe" scripts/stop.sh
+
+  Ça arrête tous les programmes Java du projet. Pour changer de mode : arrêter, puis refaire
+  l'étape 2 avec un autre mode.
+
+
+EN FIN DE JOURNÉE (facultatif) : arrêter aussi Kafka
+
+    docker compose down
+
+  Le stop.sh arrête les programmes Java mais laisse Kafka tourner dans Docker.
+  "docker compose down" arrête Kafka et supprime son conteneur. Au prochain lancement,
+  start.sh le redémarre tout seul. On peut aussi simplement fermer Docker Desktop.

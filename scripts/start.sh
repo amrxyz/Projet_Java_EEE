@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Lance Kafka (Docker), Eureka, moniteur, superviseur et N philosophes (ports 9001..900N).
 # Usage : scripts/start.sh [GATE|SUPERVISE|SANS_VERROU|AVEC_VERROU|JETONS] [N] [options des philosophes...]
-# Interblocage force : scripts/start.sh SUPERVISE 5 --philo.penser-max-ms=0 --philo.pause-entre-fourchettes-ms=3000
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export MSYS2_ARG_CONV_EXCL=/opt/   # Git Bash (Windows) : ne pas transformer les chemins /opt/... du conteneur
@@ -37,9 +36,7 @@ echo "Demarrage (mode $MODE, $N philosophes)"
 lancer eureka eureka-server
 attendre http://localhost:8761
 lancer monitor monitor-service
-# 3.1 sans verrou : un petit temps de traitement rend la course visible
-DELAI=0; [ "$MODE" = SANS_VERROU ] && DELAI=50
-lancer supervisor supervisor-service --superviseur.fourchettes="$N" --superviseur.delai-ms=$DELAI
+lancer supervisor supervisor-service --superviseur.fourchettes="$N"
 attendre http://localhost:8080/etat
 attendre http://localhost:8081/fourchettes
 for i in $(seq 1 "$N"); do

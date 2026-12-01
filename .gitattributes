@@ -1,3 +1,4 @@
 # les scripts shell gardent des fins de ligne Unix, sinon bash echoue apres un clone sous Windows
 *.sh text eol=lf
 mvnw text eol=lf
+*.cmd text eol=crlf

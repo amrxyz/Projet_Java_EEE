@@ -10,8 +10,8 @@ etape "2. Demarrer Kafka dans Docker (TP Kafka)" "docker compose up -d kafka"
 etape "3. Verifier les conteneurs" "docker ps --format 'table {{.Names}}\t{{.Image}}\t{{.Ports}}'"
 etape "4. Compiler les 4 micro-services" "./mvnw -q -DskipTests package 2>/dev/null && ls */target/*.jar"
 if [ "$MODE" = SUPERVISE ]; then
-  etape "5. Lancer Eureka, moniteur, superviseur et 5 philosophes (partie 2, interblocage force)" \
-        "scripts/start.sh SUPERVISE 5 --philo.penser-max-ms=0 --philo.pause-entre-fourchettes-ms=3000"
+  etape "5. Lancer Eureka, moniteur, superviseur et 5 philosophes (partie 2, superviseur naif)" \
+        "scripts/start.sh SUPERVISE 5"
 else
   etape "5. Lancer Eureka, moniteur, superviseur et 5 philosophes (partie 1)" "scripts/start.sh GATE 5"
 fi
