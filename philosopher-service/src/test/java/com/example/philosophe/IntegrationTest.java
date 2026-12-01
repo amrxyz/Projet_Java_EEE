@@ -4,19 +4,14 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.io.IOException;
 import java.net.ServerSocket;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.IntFunction;
 
-import org.apache.curator.test.TestingServer;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -36,7 +31,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
 // Tests d'integration : 5 vrais micro-services Spring Boot (Tomcat, HTTP) dans la JVM du test.
-// Eureka est remplace par la liste fixe du DiscoveryClient "simple". ZooKeeper est embarque.
+// Eureka est remplace par la liste fixe du DiscoveryClient "simple".
 class IntegrationTest {
 
     private static final int N = 5;
@@ -45,7 +40,6 @@ class IntegrationTest {
     static final Set<Integer> coupes = ConcurrentHashMap.newKeySet();   // philosophes injoignables
     static volatile double pertes;                                      // part des messages ou accuses perdus
     static volatile int delaiMaxMs;                                     // lenteur du reseau
-    static final AtomicLong messages = new AtomicLong();
 
     @SpringBootConfiguration
     @EnableAutoConfiguration
@@ -60,7 +54,6 @@ class IntegrationTest {
                 @Override
                 protected void doFilterInternal(HttpServletRequest requete, HttpServletResponse reponse, FilterChain suite)
                         throws ServletException, IOException {
-                    messages.incrementAndGet();
                     if (coupes.contains(id)) { reponse.sendError(503); return; }
                     dormir(ThreadLocalRandom.current().nextInt(delaiMaxMs + 1));
                     if (ThreadLocalRandom.current().nextDouble() < pertes) { reponse.sendError(503); return; }   // message perdu
@@ -136,49 +129,8 @@ class IntegrationTest {
         jetons(1).liberer();
     }
 
-    @Test
-    void resilience_zooKeeperLibereLesVerrousDUnPhilosopheDisparu() throws Exception {
-        try (TestingServer serveur = new TestingServer();
-             VerrousZooKeeper survivant = new VerrousZooKeeper(serveur.getConnectString(), 2)) {
-            // avec 2 fourchettes, les deux philosophes ont forcement besoin des memes
-            VerrousZooKeeper disparu = new VerrousZooKeeper(serveur.getConnectString(), 2);
-            disparu.prendre();
-            disparu.close();                            // il part SANS liberer : ZooKeeper supprime ses verrous
-            assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
-                survivant.prendre();
-                survivant.liberer();
-            });
-        }
-    }
-
-    // Partie 3.4 : meme charge pour les deux solutions, resultats ecrits dans target/comparaison.md
-    @Test
-    void comparaison_jetonsContreZooKeeper() throws Exception {
-        int repasParPhilosophe = 30;
-        messages.set(0);
-        long jetonsMs = repas(this::jetons, repasParPhilosophe);
-        long jetonsMessages = messages.get();
-
-        long zkMs;
-        try (TestingServer serveur = new TestingServer()) {
-            VerrousZooKeeper[] clients = new VerrousZooKeeper[N + 1];
-            for (int i = 1; i <= N; i++) clients[i] = new VerrousZooKeeper(serveur.getConnectString(), N);
-            zkMs = repas(i -> clients[i], repasParPhilosophe);
-
-            for (int i = 1; i <= N; i++) clients[i].close();
-        }
-
-        int total = N * repasParPhilosophe;
-        Files.writeString(Path.of("target", "comparaison.md"), """
-                | Solution (%d philosophes, %d repas) | Duree totale | Messages HTTP par repas |
-                |---|---|---|
-                | Jetons (HTTP) | %d ms | %.1f |
-                | ZooKeeper (embarque) | %d ms | 0 (requetes au serveur ZooKeeper) |
-                """.formatted(N, total, jetonsMs, (double) jetonsMessages / total, zkMs));
-    }
-
     // Tous les philosophes demandent en meme temps, sans reflechir. Verifie l'exclusion mutuelle et la fin.
-    private long repas(IntFunction<ProtocoleDistribue> protocole, int nombre) throws InterruptedException {
+    private void repas(IntFunction<ProtocoleDistribue> protocole, int nombre) throws InterruptedException {
         AtomicInteger[] utilisee = new AtomicInteger[N + 1];
         for (int f = 1; f <= N; f++) utilisee[f] = new AtomicInteger();
         List<String> violations = new ArrayList<>();
@@ -204,11 +156,9 @@ class IntegrationTest {
         long debut = System.currentTimeMillis();
         philosophes.forEach(Thread::start);
         for (Thread t : philosophes) t.join(Math.max(1, debut + 60_000 - System.currentTimeMillis()));
-        long duree = System.currentTimeMillis() - debut;
         philosophes.forEach(Thread::interrupt);
         assertTrue(violations.isEmpty(), "exclusion mutuelle violee : " + violations);
         assertEquals(N, termines.get(), "au moins un philosophe est bloque ou affame");
-        return duree;
     }
 
     private static void attendre(java.util.function.BooleanSupplier condition, long maxMs) {

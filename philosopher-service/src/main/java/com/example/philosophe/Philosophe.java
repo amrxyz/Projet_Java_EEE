@@ -14,7 +14,6 @@ import org.springframework.web.client.RestClientException;
 //   SANS_VERROU partie 3.1 : les deux d'un coup au superviseur, sans verrou
 //   AVEC_VERROU partie 3.2 : les deux d'un coup au superviseur, avec verrou
 //   JETONS      partie 3.3 : protocole distribue par jetons, sans superviseur
-//   ZOOKEEPER   partie 3.4 : verrous distribues ZooKeeper
 public class Philosophe {
 
     public static final String TOPIC = "philosophes-evenements";
@@ -63,7 +62,7 @@ public class Philosophe {
                 while (!demanderLesDeux()) dormir(200);
                 tenir(gauche, droite);
             }
-            case "JETONS", "ZOOKEEPER" -> tenir(appeler(distribue::prendre));
+            case "JETONS" -> tenir(appeler(distribue::prendre));
             default -> { }
         }
         etat("mange (repas " + ++repas + ")");
@@ -78,10 +77,10 @@ public class Philosophe {
         enMain.clear();
         if (mode.equals("SUPERVISE")) for (int f : rendues) superviseur.rendre(f, id);
         if (mode.endsWith("VERROU")) superviseur.rendreDeux(id);
-        if (mode.equals("JETONS") || mode.equals("ZOOKEEPER")) appeler(() -> { distribue.liberer(); return null; });
+        if (mode.equals("JETONS")) appeler(() -> { distribue.liberer(); return null; });
     }
 
-    // les erreurs du protocole distribue (ZooKeeper perdu...) arretent le philosophe avec un message clair
+    // les erreurs du protocole distribue arretent le philosophe avec un message clair
     private <T> T appeler(Callable<T> action) {
         try {
             return action.call();

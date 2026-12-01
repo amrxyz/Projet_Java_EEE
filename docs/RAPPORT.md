@@ -7,7 +7,6 @@
                  ▲ tous s'y enregistrent
  philosopher-service ×5 ──REST──► supervisor-service :8081   (parties 2, 3.1, 3.2)
   (9001..9005)   ◄──REST──► entre philosophes                (partie 3.3, jetons)
-                 │ ──────► ZooKeeper :2181                   (partie 3.4)
                  │ Kafka "philosophes-evenements"  ──►  monitor-service :8080 (tableau de bord)
                  │ Kafka "graphe-taches" / "graphe-resultats"  (partie 5, Master et Workers)
 ```
@@ -19,9 +18,9 @@
 | `supervisor-service` | fourchettes centralisées, sans puis avec verrou |
 | `monitor-service` | consomme les événements, reconstruit l'historique, affiche le tableau de bord |
 
-Technologies : Java 17, Spring Boot, REST, Eureka, Kafka, Curator et ZooKeeper, Docker, Kubernetes, GitHub Actions. Resilience4j n'est pas utilisé.
+Technologies : Java 17, Spring Boot, REST, Eureka, Kafka, Docker, GitHub Actions. Resilience4j n'est pas utilisé.
 
-Le mode se choisit avec `philo.mode` : `GATE`, `SUPERVISE`, `SANS_VERROU`, `AVEC_VERROU`, `JETONS`, `ZOOKEEPER`.
+Le mode se choisit avec `philo.mode` : `GATE`, `SUPERVISE`, `SANS_VERROU`, `AVEC_VERROU`, `JETONS`.
 
 ## 2. Philosophes gâtés (partie 1)
 
@@ -69,37 +68,22 @@ Il n'y a ni superviseur ni service de fourchettes. Au départ, le philosophe i d
 
 **Délais et retransmission.** Les envois passent par une file par destinataire : ils ne bloquent pas et restent dans l'ordre. Un envoi sans réponse (connexion 1 s, lecture 2 s) est répété toutes les 500 ms. Les doublons sont sans effet : numéro de passage pour un jeton, horloge de la dernière demande finie pour une demande.
 
-## 6. ZooKeeper (partie 3.4) et comparaison
+## 6. Tests (partie 4)
 
-Un verrou distribué `InterProcessMutex` (recette Curator) par fourchette, avec la même règle d'attribution que les jetons. Les verrous sont pris dans l'ordre croissant des numéros, ce qui interdit l'attente circulaire.
-
-| Critère | Jetons | ZooKeeper |
-|---|---|---|
-| Serveur central | aucun | oui (à répliquer pour qu'il tolère les pannes) |
-| Messages par repas | 2 × (N − 1) diffusions, plus les jetons (environ 10 pour N = 5) | quelques requêtes au serveur par verrou |
-| Équité | demande la plus ancienne (horloge logique) | ordre d'arrivée sur chaque verrou |
-| Interblocage évité par | ordre total des demandes | ordre des fourchettes |
-| Philosophe en panne définitive | ses jetons sont perdus | verrous libérés automatiquement (nœuds éphémères) |
-| Code à écrire et vérifier | tout le protocole | quelques dizaines de lignes |
-
-Mesure (`IntegrationTest`, 5 philosophes, 150 repas de 2 ms, ZooKeeper embarqué) : sur nos exécutions, entre 1,3 et 3,9 s pour les jetons en HTTP et entre 0,9 et 2,1 s pour ZooKeeper. Les temps varient fortement d'une exécution à l'autre ; ZooKeeper a été le plus rapide à chaque fois.
-
-## 7. Tests (partie 4)
-
-50 tests JUnit 5, lancés par `mvn verify`.
+48 tests JUnit 5, lancés par `mvn verify`.
 
 | Type | Classes | Ce qui est vérifié |
 |---|---|---|
 | Unitaires (Mockito) | `JetonsTest`, `PhilosopheTest`, `MoniteurTest`, `MasterWorkerTest`, `SuperviseurControllerTest` | demandes horodatées, gestion et attribution des jetons, libération, erreurs |
 | Intégration | `IntegrationTest`, `SuperviseurHttpTest` | 5 services Spring Boot réels : diffusion et transfert par HTTP |
 | Concurrence | `IntegrationTest`, `SectionCritiqueTest` | demandes simultanées, jamais deux utilisateurs d'une fourchette, tous terminent |
-| Résilience | `IntegrationTest`, `PhilosopheTest`, `MasterWorkerTest` | délais, messages et accusés perdus (15 %), philosophe injoignable puis de retour, superviseur arrêté, Worker muet, client ZooKeeper fermé sans libérer ses verrous |
+| Résilience | `IntegrationTest`, `PhilosopheTest`, `MasterWorkerTest` | délais, messages et accusés perdus (15 %), philosophe injoignable puis de retour, superviseur arrêté, Worker muet |
 
-**Observé en exécution réelle** (Windows, 5 philosophes) : `JETONS` 280 s sans blocage ni conflit, au plus 2 philosophes à table ; `ZOOKEEPER` 140 s de même (serveur ZooKeeper local de test) ; arrêt brutal d'un Worker pendant un calcul : résultat correct après 45,5 s.
+**Observé en exécution réelle** (Windows, 5 philosophes) : `JETONS` 280 s sans blocage ni conflit, au plus 2 philosophes à table  ; arrêt brutal d'un Worker pendant un calcul : résultat correct après 45,5 s.
 
 **Ce que les tests établissent et ce qu'ils n'établissent pas.** Ils montrent que, sur les exécutions jouées, aucune fourchette n'a eu deux utilisateurs et que chacun a terminé ses repas. Ils ne prouvent pas l'exclusion mutuelle, l'absence d'interblocage ou l'équité pour **toutes** les exécutions : il faudrait une vérification formelle (par exemple un modèle TLA+ ou Promela du protocole).
 
-## 8. Master-Worker (partie 5)
+## 7. Master-Worker (partie 5)
 
 - **Architecture** : le philosophe qui reçoit la requête est le Master. Les 5 philosophes sont Workers (le Master compris), dans le même groupe Kafka. Le topic des tâches a 5 partitions.
 - **Partitionnement par arêtes** : l'arête i va dans la tâche i mod k. Chaque tâche transporte au plus 20 000 arêtes pour rester sous la limite de 1 Mo de Kafka.
@@ -113,32 +97,31 @@ Voir [MESURES.md](MESURES.md), produit par `scripts/mesures.sh`. Le calcul distr
 
 L'accessibilité renvoie toutes les arêtes à chaque étape : la communication croît avec le nombre d'étapes.
 
-## 9. DevOps (partie 6)
+## 8. DevOps (partie 6)
 
 | Besoin | Réalisation |
 |---|---|
 | Conteneurisation | un `Dockerfile` par service, `docker-compose.yml` |
 | Communication asynchrone | Kafka (événements et tâches) |
-| Orchestration | `k8s/philosophes.yaml` : Deployments, Services, StatefulSet de 5 philosophes |
-| CI/CD | `.github/workflows/ci.yml` : tests, images, déploiement sur un cluster `kind`, vérification du moniteur |
+| Orchestration | Docker Compose ; Kubernetes n'est pas réalisé |
+| CI/CD | `.github/workflows/ci.yml` : tests, images, déploiement avec Docker Compose, vérification du moniteur |
 | Supervision | `GET /actuator/health` sur chaque service, tableau de bord |
-| Journalisation | sortie de chaque service (`logs/`, `docker compose logs`, `kubectl logs`) |
-| Pannes | `restart: on-failure`, sondes `readiness` et `liveness`, retransmissions et relances |
+| Journalisation | sortie de chaque service (`logs/`, `docker compose logs`) |
+| Pannes | `restart: on-failure`, retransmissions et relances |
 
-## 10. Difficultés rencontrées et solutions
+## 9. Difficultés rencontrées et solutions
 
 | Difficulté | Cause | Solution |
 |---|---|---|
 | Mode jetons figé après une minute environ | envois HTTP bloquants : un jeton faisait des allers-retours imbriqués avec un voisin pas encore prévenu de la fin d'un repas, jusqu'à bloquer tous les appels | envois non bloquants, une file ordonnée par destinataire |
 | Faux conflits sur le tableau de bord | le « je prends » d'un philosophe arrivait avant le « je rends » du précédent | publier la fin du repas et attendre Kafka avant de libérer |
-| Service jamais « prêt » pour Kubernetes | la boucle infinie bloquait le démarrage Spring | boucle dans son propre thread |
+| Service jamais « prêt » (`/actuator/health`) | la boucle infinie bloquait le démarrage Spring | boucle dans son propre thread |
 | Panne d'un Worker | Kafka met environ 45 s à réattribuer sa partition | nombre de relances porté à 30 |
-| ZooKeeper et Netty | ZooKeeper 3.9 demande Netty 4.1 | version fixée dans le `pom.xml` |
 
-## 11. Limites
+## 10. Limites
 
-- **Jetons** : si un philosophe tombe, ses jetons sont perdus. S'il redémarre seul (Docker, Kubernetes), il recrée son jeton initial, qui peut alors exister en double, et sa première demande peut être ignorée : dans ce mode, il faut relancer les 5 philosophes ensemble. Il faudrait un détecteur de pannes et une régénération des jetons.
-- **ZooKeeper** : un philosophe qui perd sa session pendant un repas perd ses verrous sans s'arrêter tout de suite.
+- **Jetons** : si un philosophe tombe, ses jetons sont perdus. S'il redémarre seul (Docker), il recrée son jeton initial, qui peut alors exister en double, et sa première demande peut être ignorée : dans ce mode, il faut relancer les 5 philosophes ensemble. Il faudrait un détecteur de pannes et une régénération des jetons.
 - **Superviseur et moniteur** : état en mémoire, une seule instance. Un philosophe en attente et en panne bloque ses voisins en mode avec verrou. En partie 3, la libération ne vérifie pas le détenteur.
-- **Infrastructure** : un seul courtier Kafka et un seul serveur ZooKeeper.
-- **Reste à vérifier** : la construction des images Docker, le déploiement Kubernetes, le mode ZooKeeper avec le conteneur `zookeeper:3.9` et la chaîne GitHub Actions n'ont pas encore été exécutés.
+- **Infrastructure** : un seul courtier Kafka.
+- **Non réalisé** : la comparaison avec un outil de coordination distribuée (partie 3.4) et l'orchestration avec Kubernetes (partie 6).
+- **Reste à vérifier** : le déploiement Docker Compose de la chaîne GitHub Actions n'a pas encore été exécuté.

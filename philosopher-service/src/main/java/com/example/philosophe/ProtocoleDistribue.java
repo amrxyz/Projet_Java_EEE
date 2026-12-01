@@ -1,6 +1,6 @@
 package com.example.philosophe;
 
-// Obtenir deux fourchettes SANS superviseur : jetons (partie 3.3) ou ZooKeeper (partie 3.4)
+// Obtenir deux fourchettes SANS superviseur (partie 3.3)
 public interface ProtocoleDistribue {
 
     // attend d'avoir les deux fourchettes attribuees, puis renvoie leurs numeros

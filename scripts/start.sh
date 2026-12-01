@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Lance Kafka (Docker), Eureka, moniteur, superviseur et N philosophes (ports 9001..900N).
-# Usage : scripts/start.sh [GATE|SUPERVISE|SANS_VERROU|AVEC_VERROU|JETONS|ZOOKEEPER] [N] [options des philosophes...]
+# Usage : scripts/start.sh [GATE|SUPERVISE|SANS_VERROU|AVEC_VERROU|JETONS] [N] [options des philosophes...]
 # Interblocage force : scripts/start.sh SUPERVISE 5 --philo.penser-max-ms=0 --philo.pause-entre-fourchettes-ms=3000
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -18,10 +18,6 @@ fi
 
 echo "Kafka (docker compose)..."
 docker compose up -d kafka > /dev/null
-# ZooKeeper dans Docker, sauf si un serveur ecoute deja sur le port 2181
-if [ "$MODE" = ZOOKEEPER ] && ! (echo > /dev/tcp/localhost/2181) 2> /dev/null; then
-  docker compose up -d zookeeper > /dev/null
-fi
 # Kafka garde les messages : on vide le topic pour ne pas melanger avec l'execution precedente
 for _ in $(seq 1 30); do
   docker exec philo-kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list > /dev/null 2>&1 && break

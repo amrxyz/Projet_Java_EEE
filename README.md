@@ -9,7 +9,7 @@ Java 17 ou plus, Maven (ou `./mvnw`), Docker Desktop démarré. Sous Windows, la
 ## Lancer
 
 ```bash
-mvn verify                       # compiler et lancer les 50 tests
+mvn verify                       # compiler et lancer les 48 tests
 scripts/start.sh MODE 5          # voir le tableau ci-dessous
 scripts/stop.sh                  # arreter les services (puis : docker compose down)
 ```
@@ -23,7 +23,6 @@ Tableau de bord : http://localhost:8080. Arrêter un mode avant d'en lancer un a
 | `SANS_VERROU` | 3.1 | **conflits** sur des fourchettes |
 | `AVEC_VERROU` | 3.2 | aucun conflit, au plus 2 à table ; ordre : http://localhost:8081/deux/ordre |
 | `JETONS` | 3.3 | aucun conflit, sans superviseur, fourchettes quelconques |
-| `ZOOKEEPER` | 3.4 | aucun conflit, verrous distribués (conteneur `zookeeper:3.9`) |
 
 ## Master-Worker (partie 5)
 
@@ -49,17 +48,8 @@ MODE=JETONS docker compose up -d --build
 docker compose logs -f philosophe1
 ```
 
-Il y a 9 applications Java, Kafka et ZooKeeper : prévoir au moins 6 Go de mémoire pour Docker.
-
-## Kubernetes
-
-```bash
-mvn -DskipTests package && docker compose build
-kubectl apply -f k8s/philosophes.yaml
-kubectl port-forward svc/monitor 8080:8080
-kubectl set env statefulset/philosophe PHILO_MODE=AVEC_VERROU
-```
+Il y a 9 applications Java et Kafka : prévoir au moins 6 Go de mémoire pour Docker.
 
 ## Intégration continue et supervision
 
-`.github/workflows/ci.yml` lance les tests, construit les images et déploie sur un cluster `kind` à chaque push. Santé d'un service : `curl localhost:9001/actuator/health`.
+`.github/workflows/ci.yml` lance les tests, construit les images et déploie le système avec Docker Compose à chaque push. Santé d'un service : `curl localhost:9001/actuator/health`.

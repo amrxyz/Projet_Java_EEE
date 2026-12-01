@@ -20,8 +20,7 @@ public class PhilosopheApplication implements CommandLineRunner {
 
     @Value("${philo.id}") private int id;
     @Value("${philo.nombre}") private int n;
-    @Value("${philo.mode}") private String mode;   // GATE, SUPERVISE, SANS_VERROU, AVEC_VERROU, JETONS, ZOOKEEPER
-    @Value("${philo.zookeeper}") private String zookeeper;
+    @Value("${philo.mode}") private String mode;   // GATE, SUPERVISE, SANS_VERROU, AVEC_VERROU, JETONS
     @Value("${philo.penser-max-ms}") private int penserMax;
     @Value("${philo.manger-max-ms}") private int mangerMax;
     @Value("${philo.pause-entre-fourchettes-ms}") private int pause;
@@ -59,7 +58,7 @@ public class PhilosopheApplication implements CommandLineRunner {
             try {
                 vivre();
             } catch (Throwable e) {
-                // panne fatale : on arrete le service pour que Docker / Kubernetes le relance
+                // panne fatale : on arrete le service pour que Docker le relance
                 e.printStackTrace();
                 System.exit(1);
             }
@@ -78,8 +77,7 @@ public class PhilosopheApplication implements CommandLineRunner {
             }
             superviseur = new ClientSuperviseur(instances.get(0).getUri().toString());
         }
-        ProtocoleDistribue protocole = mode.equals("ZOOKEEPER") ? new VerrousZooKeeper(zookeeper, n) : jetons;
         System.out.println("Philosophe " + id + " demarre (mode " + mode + ")");
-        new Philosophe(id, n, mode, kafka, superviseur, protocole, penserMax, mangerMax, pause).boucle();
+        new Philosophe(id, n, mode, kafka, superviseur, jetons, penserMax, mangerMax, pause).boucle();
     }
 }

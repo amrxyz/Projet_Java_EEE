@@ -105,8 +105,8 @@ class PhilosopheTest {
     @Test
     void erreur_protocoleDistribueEnEchec() throws Exception {
         ProtocoleDistribue protocole = mock(ProtocoleDistribue.class);
-        when(protocole.prendre()).thenThrow(new java.io.IOException("ZooKeeper perdu"));
-        Philosophe p = new Philosophe(2, 5, "ZOOKEEPER", kafka, null, protocole, 0, 0, 0);
+        when(protocole.prendre()).thenThrow(new java.io.IOException("reseau perdu"));
+        Philosophe p = new Philosophe(2, 5, "JETONS", kafka, null, protocole, 0, 0, 0);
 
         assertThrows(IllegalStateException.class, p::unCycle);
         assertEquals(0, p.getRepas());
