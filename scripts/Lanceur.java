@@ -21,6 +21,8 @@ public class Lanceur {
     static final Path PIDS = LOGS.resolve("lanceur.pids");
     static final List<Process> services = new ArrayList<>();
     static final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
+    // sous Windows un port ferme met 2 s a refuser la connexion : pour savoir si un service repond, on n'attend que 0,5 s
+    static final HttpClient rapide = HttpClient.newBuilder().connectTimeout(Duration.ofMillis(500)).build();
     static boolean navigateurOuvert;
 
     public static void main(String[] args) throws Exception {
@@ -79,31 +81,36 @@ public class Lanceur {
         if (repond("http://localhost:8080/etat") || repond("http://localhost:8761")) {
             throw new IllegalStateException("des services tournent déjà (lancés ailleurs). Dans Git Bash : scripts/stop.sh");
         }
+        // Tout demarre en parallele : Eureka pendant qu'on prepare Kafka, puis les autres services et les philosophes ensemble
+        // (les philosophes reessaient tout seuls tant que le superviseur n'est pas enregistre dans Eureka)
+        System.out.println("Démarrage (mode " + mode + ")...");
+        lancer("eureka", "eureka-server");
         System.out.println("Démarrage de Kafka...");
         if (executer(600, "docker", "compose", "up", "-d", "kafka") != 0) throw new IllegalStateException("Kafka n'a pas démarré");
         String topics = "/opt/kafka/bin/kafka-topics.sh";
-        attendre("Kafka", 60, () -> executer(20, "docker", "exec", "philo-kafka", topics, "--bootstrap-server", "localhost:9092", "--list") == 0);
-        // on vide les anciens evenements pour que le tableau de bord reparte de zero
-        executer(20, "docker", "exec", "philo-kafka", topics, "--bootstrap-server", "localhost:9092", "--delete", "--topic", "philosophes-evenements");
+        // on vide les anciens evenements pour que le tableau de bord reparte de zero ; cette commande sert aussi a attendre Kafka
+        attendre("Kafka", 60, () -> {
+            Process p = new ProcessBuilder("docker", "exec", "philo-kafka", topics, "--bootstrap-server", "localhost:9092", "--delete", "--topic", "philosophes-evenements")
+                    .redirectErrorStream(true).start();
+            String sortie = new String(p.getInputStream().readAllBytes());
+            return p.waitFor() == 0 || sortie.contains("does not exist");
+        });
 
-        System.out.println("Démarrage des services Java (mode " + mode + ")...");
-        lancer("eureka", "eureka-server");
-        attendre("Eureka", 90, () -> repond("http://localhost:8761"));
         lancer("monitor", "monitor-service");
         lancer("supervisor", "supervisor-service");
-        attendre("le moniteur", 90, () -> repond("http://localhost:8080/etat"));
-        attendre("le superviseur", 90, () -> repond("http://localhost:8081/fourchettes"));
-        // la page s'ouvre avant les philosophes : on les voit apparaitre et agir en direct
-        if (!navigateurOuvert && !Boolean.getBoolean("sans.navigateur")) {
-            executer(10, "cmd", "/c", "start", "", "http://localhost:8080");
-            navigateurOuvert = true;
-        }
-        System.out.println("Page du tableau de bord : http://localhost:8080 (les philosophes vont apparaître en direct)");
         for (int i = 1; i <= 5; i++) {
             List<String> a = new ArrayList<>(List.of("--server.port=" + (9000 + i), "--philo.id=" + i, "--philo.mode=" + mode));
             a.addAll(Arrays.asList(options));
             lancer("philosophe-" + i, "philosopher-service", a.toArray(String[]::new));
         }
+        attendre("le moniteur", 90, () -> repond("http://localhost:8080/etat"));
+        // la page s'ouvre des que le moniteur repond : on voit les philosophes apparaitre et agir en direct
+        if (!navigateurOuvert && !Boolean.getBoolean("sans.navigateur")) {
+            executer(10, "cmd", "/c", "start", "", "http://localhost:8080");
+            navigateurOuvert = true;
+        }
+        System.out.println("Page du tableau de bord : http://localhost:8080 (les philosophes vont apparaître en direct)");
+        attendre("le superviseur", 90, () -> repond("http://localhost:8081/fourchettes"));
         attendre("les 5 philosophes", 150, () -> lire("http://localhost:8080/etat").split("\"id\":", -1).length > 5);
         System.out.println("\nPRÊT (" + mode + "). Tableau de bord : http://localhost:8080");
         if (mode.equals("AVEC_VERROU")) System.out.println("Ordre de service : http://localhost:8081/deux/ordre");
@@ -186,7 +193,7 @@ public class Lanceur {
         while (!condition.vraie()) {
             if (services.stream().anyMatch(p -> !p.isAlive())) throw new IllegalStateException("un service Java s'est arrêté pendant le démarrage");
             if (System.currentTimeMillis() > fin) throw new IllegalStateException("pas de réponse de " + quoi + " après " + secondes + " s");
-            Thread.sleep(1500);
+            Thread.sleep(500);
         }
     }
 
@@ -202,7 +209,7 @@ public class Lanceur {
     static boolean repond(String url) {
         try {
             HttpRequest r = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(3)).build();
-            return http.send(r, HttpResponse.BodyHandlers.discarding()).statusCode() < 500;
+            return rapide.send(r, HttpResponse.BodyHandlers.discarding()).statusCode() < 500;
         } catch (Exception e) {
             return false;
         }

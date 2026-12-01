@@ -25,7 +25,9 @@ public class Moniteur {
     private int maxMangent = 0;
     private long dernierRecu = 0;
 
-    @KafkaListener(topics = "philosophes-evenements", groupId = "monitor-group")
+    // Un groupe neuf a chaque demarrage : un arret brutal laisse sinon l'ancien membre dans le groupe monitor-group,
+    // et Kafka attend environ 13 s la fin de sa session avant de nous donner la partition (demarrage tres lent).
+    @KafkaListener(topics = "philosophes-evenements", groupId = "monitor-#{T(System).currentTimeMillis()}")
     public synchronized void recevoir(Evenement e) {
         historiques.computeIfAbsent(e.philosophe(), k -> new ArrayList<>()).add(e);
         derniers.add(e);
