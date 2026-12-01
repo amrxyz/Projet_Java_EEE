@@ -1,89 +1,95 @@
 package com.example.philosophe;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.*;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Random;
 
 import org.junit.jupiter.api.Test;
 
-// Partie 3.3 : 5 philosophes qui s'echangent leurs messages en memoire (sans HTTP).
-// Les jetons voyagent avec un delai aleatoire (reseau lent, messages qui se croisent).
+// Tests unitaires (JUnit 5 + Mockito) du protocole par jetons : le reseau est un mock.
 class JetonsTest {
 
-    private static final int N = 5;
-    private final Jetons[] p = new Jetons[N + 1];
-    private final int[] utilisePar = new int[N + 1];   // fourchette -> philosophe qui mange avec (0 = personne)
-    private final List<String> violations = new ArrayList<>();
+    private final Jetons.Reseau reseau = mock(Jetons.Reseau.class);
 
-    private void reseau() {
-        for (int i = 1; i <= N; i++) p[i] = new Jetons(i, N);
-        for (int i = 1; i <= N; i++) {
-            int moi = i;
-            p[i].setReseau(new Jetons.Reseau() {
-                public void diffuserDemande(Jetons.Demande d) { pourTous(j -> p[j].recevoirDemande(d)); }
-                public void diffuserFin(int id) { pourTous(j -> p[j].recevoirFin(id)); }
-                public void envoyerJeton(int dest, int f, long numero) {
-                    new Thread(() -> { dormir(new Random().nextInt(5)); p[dest].recevoirJeton(f, numero); }).start();
-                }
-                private void pourTous(java.util.function.IntConsumer envoi) {
-                    for (int j = 1; j <= N; j++) if (j != moi) envoi.accept(j);
-                }
-            });
-        }
+    private Jetons philosophe(int id) {
+        Jetons p = new Jetons(id, 5);
+        p.setReseau(reseau);
+        return p;
     }
 
     @Test
-    void exclusionMutuellePasDInterblocageNiDeFamine() throws InterruptedException {
-        reseau();
-        int[] repas = new int[N + 1];
-        List<Thread> philosophes = new ArrayList<>();
-        for (int i = 1; i <= N; i++) {
-            int id = i;
-            philosophes.add(new Thread(() -> {
-                for (int r = 0; r < 20; r++) {          // tous ont faim en meme temps, sans reflechir
-                    p[id].demander();
-                    while (!p[id].peutManger()) dormir(1);
-                    manger(id);
-                    repas[id]++;
-                    p[id].liberer();
-                }
-            }));
+    void attribution_deuxFourchettesDifferentesQuelconques() {
+        Random hasard = new Random(1);
+        boolean nonVoisines = false;
+        for (int i = 0; i < 1000; i++) {
+            int[] f = ProtocoleDistribue.attribuer(hasard, 5);
+            assertTrue(f[0] >= 1 && f[0] <= 5 && f[1] >= 1 && f[1] <= 5 && f[0] != f[1]);
+            int ecart = Math.abs(f[0] - f[1]);
+            nonVoisines |= ecart == 2 || ecart == 3;
         }
-        philosophes.forEach(Thread::start);
-        for (Thread t : philosophes) t.join(20000);
-
-        assertTrue(violations.isEmpty(), "fourchette utilisee par deux philosophes : " + violations);
-        for (int i = 1; i <= N; i++) assertEquals(20, repas[i], "philosophe " + i + " bloque ou affame");
+        assertTrue(nonVoisines, "des fourchettes non voisines doivent pouvoir etre attribuees");
     }
 
     @Test
-    void retransmission_unJetonRecuDeuxFoisNeSeDedoublePas() throws InterruptedException {
-        reseau();
-        p[2].recevoirJeton(3, 5);                          // P2 recoit le jeton de F3 (passage n°5)
-        p[2].recevoirDemande(new Jetons.Demande(3, 1));    // P3 a faim => P2 lui passe F3 (passage n°6)
-        Thread.sleep(50);
-        p[2].recevoirJeton(3, 5);                          // le passage n°5 arrive une 2e fois (retransmis)
-        assertFalse(p[2].aLeJeton(3), "doublon accepte : F3 existerait en deux exemplaires");
-        assertTrue(p[3].aLeJeton(3));
+    void demande_estDiffuseeAvecIdEtHorlogeLogique() {
+        Jetons.Demande d = philosophe(2).demander(2, 4);
+        assertEquals(new Jetons.Demande(2, 1, 2, 4), d);
+        verify(reseau).diffuserDemande(d);
     }
 
-    private void manger(int id) {
-        int g = id, d = id % N + 1;
-        synchronized (utilisePar) {
-            if (utilisePar[g] != 0 || utilisePar[d] != 0) violations.add("P" + id);
-            utilisePar[g] = id;
-            utilisePar[d] = id;
-        }
-        dormir(2);
-        synchronized (utilisePar) {
-            utilisePar[g] = 0;
-            utilisePar[d] = 0;
-        }
+    @Test
+    void jetonDonneALaDemandeQuiEnABesoin() {
+        Jetons p = philosophe(1);                                  // detient le jeton 1
+        p.recevoirDemande(new Jetons.Demande(3, 1, 1, 4));
+        verify(reseau).envoyerJeton(3, 1, 1);
+        assertFalse(p.aLeJeton(1));
     }
 
-    private static void dormir(int ms) {
-        try { Thread.sleep(ms); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+    @Test
+    void demandesSimultanees_laPlusAncienneEstServie() {
+        Jetons p = philosophe(5);
+        p.recevoirJeton(2, 4);
+        verify(reseau, never()).envoyerJeton(anyInt(), anyInt(), anyLong());
+        p.recevoirJeton(2, 4);                                     // doublon
+        p.demander(5, 2);                                          // horloge 1
+        p.recevoirDemande(new Jetons.Demande(1, 1, 2, 3));         // meme horloge : le plus petit id passe avant
+        verify(reseau).envoyerJeton(1, 2, 5);
+        assertTrue(p.aLeJeton(5));
+    }
+
+    @Test
+    void onGardeSesJetonsPendantLeRepas_puisOnLesDonne() {
+        Jetons p = philosophe(2);
+        p.recevoirJeton(4, 1);
+        Jetons.Demande moi = p.demander(2, 4);
+        assertTrue(p.peutManger());
+        p.recevoirDemande(new Jetons.Demande(1, 0 + 1, 2, 5));     // plus ancienne, mais je mange
+        verify(reseau, never()).envoyerJeton(anyInt(), anyInt(), anyLong());
+        p.liberer();
+        verify(reseau).diffuserFin(moi);
+        verify(reseau).envoyerJeton(1, 2, 1);
+    }
+
+    @Test
+    void vieilleDemandeRetransmiseApresSaFin_ignoree() {
+        Jetons p = philosophe(1);
+        Jetons.Demande ancienne = new Jetons.Demande(3, 4, 1, 2);
+        p.recevoirFin(ancienne);
+        p.recevoirDemande(ancienne);                               // arrive en retard
+        verify(reseau, never()).envoyerJeton(anyInt(), anyInt(), anyLong());
+        assertTrue(p.aLeJeton(1));
+    }
+
+    @Test
+    void retransmission_unJetonRecuDeuxFoisNeSeDedoublePas() {
+        Jetons p = philosophe(2);
+        p.recevoirJeton(3, 5);                                     // passage n°5
+        p.recevoirDemande(new Jetons.Demande(3, 1, 3, 4));         // je passe F3 (passage n°6)
+        p.recevoirJeton(3, 5);                                     // le passage n°5 arrive une 2e fois
+        assertFalse(p.aLeJeton(3), "doublon accepte : F3 existerait en deux exemplaires");
+        verify(reseau, times(1)).envoyerJeton(3, 3, 6);
     }
 }

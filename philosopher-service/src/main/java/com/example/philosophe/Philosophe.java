@@ -3,6 +3,7 @@ package com.example.philosophe;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
+import java.util.concurrent.Callable;
 
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.web.client.RestClientException;
@@ -13,6 +14,7 @@ import org.springframework.web.client.RestClientException;
 //   SANS_VERROU partie 3.1 : les deux d'un coup au superviseur, sans verrou
 //   AVEC_VERROU partie 3.2 : les deux d'un coup au superviseur, avec verrou
 //   JETONS      partie 3.3 : protocole distribue par jetons, sans superviseur
+//   ZOOKEEPER   partie 3.4 : verrous distribues ZooKeeper
 public class Philosophe {
 
     public static final String TOPIC = "philosophes-evenements";
@@ -21,7 +23,7 @@ public class Philosophe {
     private final String mode;
     private final KafkaTemplate<String, Object> kafka;
     private final ClientSuperviseur superviseur;
-    private final Jetons jetons;
+    private final ProtocoleDistribue distribue;
     private final Random hasard = new Random();
 
     private long horloge = 0;   // horloge logique locale : +1 a chaque evenement
@@ -29,14 +31,14 @@ public class Philosophe {
     private final List<Integer> enMain = new ArrayList<>();
 
     public Philosophe(int id, int n, String mode, KafkaTemplate<String, Object> kafka, ClientSuperviseur superviseur,
-                      Jetons jetons, int penserMax, int mangerMax, int pause) {
+                      ProtocoleDistribue distribue, int penserMax, int mangerMax, int pause) {
         this.id = id;
         this.gauche = id;
         this.droite = id % n + 1;
         this.mode = mode;
         this.kafka = kafka;
         this.superviseur = superviseur;
-        this.jetons = jetons;
+        this.distribue = distribue;
         this.penserMax = penserMax;
         this.mangerMax = mangerMax;
         this.pause = pause;
@@ -61,24 +63,31 @@ public class Philosophe {
                 while (!demanderLesDeux()) dormir(200);
                 tenir(gauche, droite);
             }
-            case "JETONS" -> {
-                jetons.demander();
-                while (!jetons.peutManger()) dormir(20);
-                tenir(gauche, droite);
-            }
+            case "JETONS", "ZOOKEEPER" -> tenir(appeler(distribue::prendre));
             default -> { }
         }
         etat("mange (repas " + ++repas + ")");
         envoyer("EATING", 0);
         dormir(hasard.nextInt(mangerMax + 1));
-        for (int f : new ArrayList<>(enMain)) {
-            if (mode.equals("SUPERVISE")) superviseur.rendre(f, id);
-            enMain.remove(Integer.valueOf(f));
-            envoyer("REND_FOURCHETTE", f);
-        }
-        if (mode.endsWith("VERROU")) superviseur.rendreDeux(id);
-        if (mode.equals("JETONS")) jetons.liberer();
+        // Annoncer la fin du repas AVANT de liberer les fourchettes : sinon le "je prends" du voisin
+        // peut arriver au moniteur avant notre "je rends" (faux conflit sur le tableau de bord)
+        List<Integer> rendues = new ArrayList<>(enMain);
+        for (int f : rendues) envoyer("REND_FOURCHETTE", f);
         envoyer("DONE", 0);
+        kafka.flush();   // attend que Kafka ait recu ces messages
+        enMain.clear();
+        if (mode.equals("SUPERVISE")) for (int f : rendues) superviseur.rendre(f, id);
+        if (mode.endsWith("VERROU")) superviseur.rendreDeux(id);
+        if (mode.equals("JETONS") || mode.equals("ZOOKEEPER")) appeler(() -> { distribue.liberer(); return null; });
+    }
+
+    // les erreurs du protocole distribue (ZooKeeper perdu...) arretent le philosophe avec un message clair
+    private <T> T appeler(Callable<T> action) {
+        try {
+            return action.call();
+        } catch (Exception e) {
+            throw new IllegalStateException("Philosophe " + id + " : protocole distribue en echec", e);
+        }
     }
 
     // Partie 2 : attente active, on redemande toutes les 200 ms

@@ -32,6 +32,16 @@ class MasterWorkerTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void resilience_aucunWorker_leMasterAbandonneAvecUneErreur() {
+        Master master = new Master(mock(KafkaTemplate.class));       // personne ne repond
+        ReflectionTestUtils.setField(master, "relance", 20L);
+        ReflectionTestUtils.setField(master, "relancesMax", 2);
+        List<Graphe.Tache> taches = List.of(new Graphe.Tache("c2", 0, "DEGRE", List.of(), Set.of()));
+        assertThrows(org.springframework.web.server.ResponseStatusException.class, () -> master.executer(taches));
+    }
+
+    @Test
     void accessibilite() {
         List<int[]> g = List.of(new int[] {1, 2}, new int[] {2, 3}, new int[] {4, 1});
         assertTrue(Graphe.accessible(g, 1, 3));

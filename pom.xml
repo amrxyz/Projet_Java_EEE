@@ -27,6 +27,7 @@
     <properties>
         <java.version>17</java.version>
         <spring-cloud.version>2025.1.4</spring-cloud.version>
+        <curator.version>5.9.0</curator.version>
     </properties>
 
     <dependencyManagement>
@@ -40,6 +41,14 @@
             </dependency>
         </dependencies>
     </dependencyManagement>
+
+    <!-- supervision de chaque service : GET /actuator/health (partie 6) -->
+    <dependencies>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+    </dependencies>
 
     <build>
         <pluginManagement>

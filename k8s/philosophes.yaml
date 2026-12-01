@@ -1,0 +1,179 @@
+# Deploiement Kubernetes (partie 6). Les images sont construites localement :
+#   mvn -DskipTests package && docker compose build
+#   kubectl apply -f k8s/philosophes.yaml
+#   kubectl port-forward svc/monitor 8080:8080      puis http://localhost:8080
+# Changer de mode : kubectl set env statefulset/philosophe PHILO_MODE=AVEC_VERROU
+# Kubernetes relance un conteneur en panne (livenessProbe) et n'envoie rien a un conteneur pas pret (readinessProbe).
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: commun }
+data:
+  SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka:8761/eureka
+  EUREKA_INSTANCE_PREFERIPADDRESS: "true"
+  PHILO_ZOOKEEPER: zookeeper:2181
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: kafka }
+spec:
+  selector: { matchLabels: { app: kafka } }
+  template:
+    metadata: { labels: { app: kafka } }
+    spec:
+      enableServiceLinks: false      # sinon la variable KAFKA_PORT de Kubernetes perturbe l'image Kafka
+      containers:
+        - name: kafka
+          image: apache/kafka:3.8.0
+          ports: [{ containerPort: 9092 }]
+          env:
+            - { name: KAFKA_NODE_ID, value: "1" }
+            - { name: KAFKA_PROCESS_ROLES, value: "broker,controller" }
+            - { name: KAFKA_LISTENERS, value: "PLAINTEXT://:9092,CONTROLLER://:9093" }
+            - { name: KAFKA_ADVERTISED_LISTENERS, value: "PLAINTEXT://kafka:9092" }
+            - { name: KAFKA_CONTROLLER_LISTENER_NAMES, value: CONTROLLER }
+            - { name: KAFKA_LISTENER_SECURITY_PROTOCOL_MAP, value: "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT" }
+            - { name: KAFKA_CONTROLLER_QUORUM_VOTERS, value: "1@localhost:9093" }
+            - { name: KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR, value: "1" }
+            - { name: KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR, value: "1" }
+            - { name: KAFKA_TRANSACTION_STATE_LOG_MIN_ISR, value: "1" }
+          readinessProbe: { tcpSocket: { port: 9092 }, initialDelaySeconds: 5 }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: kafka }
+spec:
+  selector: { app: kafka }
+  ports: [{ port: 9092 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: zookeeper }
+spec:
+  selector: { matchLabels: { app: zookeeper } }
+  template:
+    metadata: { labels: { app: zookeeper } }
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: zookeeper
+          image: zookeeper:3.9
+          ports: [{ containerPort: 2181 }]
+          readinessProbe: { tcpSocket: { port: 2181 }, initialDelaySeconds: 5 }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: zookeeper }
+spec:
+  selector: { app: zookeeper }
+  ports: [{ port: 2181 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: eureka }
+spec:
+  selector: { matchLabels: { app: eureka } }
+  template:
+    metadata: { labels: { app: eureka } }
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: eureka
+          image: philosophes/eureka-server:1.0
+          imagePullPolicy: IfNotPresent
+          ports: [{ containerPort: 8761 }]
+          readinessProbe: { httpGet: { path: /actuator/health, port: 8761 }, initialDelaySeconds: 10 }
+          livenessProbe: { httpGet: { path: /actuator/health, port: 8761 }, initialDelaySeconds: 90 }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: eureka }
+spec:
+  selector: { app: eureka }
+  ports: [{ port: 8761 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: monitor }
+spec:
+  selector: { matchLabels: { app: monitor } }
+  template:
+    metadata: { labels: { app: monitor } }
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: monitor
+          image: philosophes/monitor-service:1.0
+          imagePullPolicy: IfNotPresent
+          ports: [{ containerPort: 8080 }]
+          envFrom: [{ configMapRef: { name: commun } }]
+          readinessProbe: { httpGet: { path: /actuator/health, port: 8080 }, initialDelaySeconds: 10 }
+          livenessProbe: { httpGet: { path: /actuator/health, port: 8080 }, initialDelaySeconds: 90 }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: monitor }
+spec:
+  selector: { app: monitor }
+  ports: [{ port: 8080 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: supervisor }
+spec:
+  replicas: 1                        # un seul : l'etat des fourchettes est en memoire
+  selector: { matchLabels: { app: supervisor } }
+  template:
+    metadata: { labels: { app: supervisor } }
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: supervisor
+          image: philosophes/supervisor-service:1.0
+          imagePullPolicy: IfNotPresent
+          ports: [{ containerPort: 8081 }]
+          envFrom: [{ configMapRef: { name: commun } }]
+          readinessProbe: { httpGet: { path: /actuator/health, port: 8081 }, initialDelaySeconds: 10 }
+          livenessProbe: { httpGet: { path: /actuator/health, port: 8081 }, initialDelaySeconds: 90 }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: supervisor }
+spec:
+  selector: { app: supervisor }
+  ports: [{ port: 8081 }]
+---
+# 5 philosophes : un StatefulSet donne des noms stables philosophe-0 ... philosophe-4
+apiVersion: v1
+kind: Service
+metadata: { name: philosophe }
+spec:
+  clusterIP: None
+  selector: { app: philosophe }
+  ports: [{ port: 9000 }]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: { name: philosophe }
+spec:
+  serviceName: philosophe
+  replicas: 5
+  podManagementPolicy: Parallel
+  selector: { matchLabels: { app: philosophe } }
+  template:
+    metadata: { labels: { app: philosophe } }
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: philosophe
+          image: philosophes/philosopher-service:1.0
+          imagePullPolicy: IfNotPresent
+          ports: [{ containerPort: 9000 }]
+          envFrom: [{ configMapRef: { name: commun } }]
+          env:
+            - { name: SERVER_PORT, value: "9000" }
+            - { name: PHILO_MODE, value: JETONS }
+          # numero du philosophe = numero du pod + 1
+          command: ["sh", "-c", "export PHILO_ID=$$(( ${HOSTNAME##*-} + 1 )); exec java -Xmx160m -jar app.jar"]
+          readinessProbe: { httpGet: { path: /actuator/health, port: 9000 }, initialDelaySeconds: 10 }
+          livenessProbe: { httpGet: { path: /actuator/health, port: 9000 }, initialDelaySeconds: 90 }

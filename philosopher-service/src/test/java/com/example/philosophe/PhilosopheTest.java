@@ -88,6 +88,31 @@ class PhilosopheTest {
     }
 
     @Test
+    void distribue_attribueDeuxFourchettesPuisLesLibereApresAvoirPrevenuLeMoniteur() throws Exception {
+        ProtocoleDistribue protocole = mock(ProtocoleDistribue.class);
+        when(protocole.prendre()).thenReturn(new int[] {1, 4});     // fourchettes non voisines
+        Philosophe p = new Philosophe(2, 5, "JETONS", kafka, null, protocole, 0, 0, 0);
+
+        p.unCycle();
+
+        InOrder ordre = inOrder(protocole, kafka);
+        ordre.verify(protocole).prendre();
+        ordre.verify(kafka).flush();                                // le moniteur sait avant la liberation
+        ordre.verify(protocole).liberer();
+        assertTrue(p.getEnMain().isEmpty());
+    }
+
+    @Test
+    void erreur_protocoleDistribueEnEchec() throws Exception {
+        ProtocoleDistribue protocole = mock(ProtocoleDistribue.class);
+        when(protocole.prendre()).thenThrow(new java.io.IOException("ZooKeeper perdu"));
+        Philosophe p = new Philosophe(2, 5, "ZOOKEEPER", kafka, null, protocole, 0, 0, 0);
+
+        assertThrows(IllegalStateException.class, p::unCycle);
+        assertEquals(0, p.getRepas());
+    }
+
+    @Test
     void resilience_superviseurArretePuisRelance() {
         // comme au TP2 : "que se passe-t-il si produit-service est arrete ?" => le philosophe reessaie
         when(superviseur.prendreDeux(1, true))

@@ -20,7 +20,8 @@ public class PhilosopheApplication implements CommandLineRunner {
 
     @Value("${philo.id}") private int id;
     @Value("${philo.nombre}") private int n;
-    @Value("${philo.mode}") private String mode;   // GATE, SUPERVISE, SANS_VERROU, AVEC_VERROU, JETONS
+    @Value("${philo.mode}") private String mode;   // GATE, SUPERVISE, SANS_VERROU, AVEC_VERROU, JETONS, ZOOKEEPER
+    @Value("${philo.zookeeper}") private String zookeeper;
     @Value("${philo.penser-max-ms}") private int penserMax;
     @Value("${philo.manger-max-ms}") private int mangerMax;
     @Value("${philo.pause-entre-fourchettes-ms}") private int pause;
@@ -50,8 +51,22 @@ public class PhilosopheApplication implements CommandLineRunner {
         return TopicBuilder.name("graphe-taches").partitions(5).build();
     }
 
+    // La boucle infinie tourne dans son propre fil : run() rend la main, sinon Spring ne declare jamais
+    // le service "pret" (GET /actuator/health resterait OUT_OF_SERVICE)
     @Override
-    public void run(String... args) throws InterruptedException {
+    public void run(String... args) {
+        new Thread(() -> {
+            try {
+                vivre();
+            } catch (Throwable e) {
+                // panne fatale : on arrete le service pour que Docker / Kubernetes le relance
+                e.printStackTrace();
+                System.exit(1);
+            }
+        }, "philosophe").start();
+    }
+
+    private void vivre() throws InterruptedException {
         ClientSuperviseur superviseur = null;
         if (mode.equals("SUPERVISE") || mode.endsWith("VERROU")) {
             // l'adresse du superviseur est demandee a Eureka (TP Eureka)
@@ -63,7 +78,8 @@ public class PhilosopheApplication implements CommandLineRunner {
             }
             superviseur = new ClientSuperviseur(instances.get(0).getUri().toString());
         }
+        ProtocoleDistribue protocole = mode.equals("ZOOKEEPER") ? new VerrousZooKeeper(zookeeper, n) : jetons;
         System.out.println("Philosophe " + id + " demarre (mode " + mode + ")");
-        new Philosophe(id, n, mode, kafka, superviseur, jetons, penserMax, mangerMax, pause).boucle();
+        new Philosophe(id, n, mode, kafka, superviseur, protocole, penserMax, mangerMax, pause).boucle();
     }
 }

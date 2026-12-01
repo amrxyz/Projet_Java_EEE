@@ -1,0 +1,57 @@
+# Integration et deploiement continus (partie 6) : a chaque push,
+#   1. compiler et lancer tous les tests (unitaires, integration, concurrence, pannes) ;
+#   2. construire les images Docker et les deployer sur un cluster Kubernetes jetable (kind) ;
+#   3. verifier que les 5 philosophes apparaissent sur le moniteur.
+name: CI
+
+on: [push, pull_request]
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17", cache: maven }
+      - run: mvn -B verify
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: resultats-des-tests
+          path: |
+            **/target/surefire-reports
+            philosopher-service/target/comparaison.md
+
+  deploiement:
+    needs: tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17", cache: maven }
+      - run: mvn -B -DskipTests package
+      - run: docker compose build
+      - uses: helm/kind-action@v1
+        with: { cluster_name: philosophes }
+      - run: |
+          for s in eureka-server monitor-service supervisor-service philosopher-service; do
+            kind load docker-image philosophes/$s:1.0 --name philosophes
+          done
+      - run: kubectl apply -f k8s/philosophes.yaml
+      - run: |
+          for d in deployment/kafka deployment/zookeeper deployment/eureka deployment/monitor deployment/supervisor statefulset/philosophe; do
+            kubectl rollout status $d --timeout=300s
+          done
+      - name: Les 5 philosophes sont visibles sur le moniteur
+        run: |
+          kubectl port-forward svc/monitor 8080:8080 &
+          for i in $(seq 1 60); do
+            [ "$(curl -s localhost:8080/etat | grep -o '"id":[0-9]' | wc -l)" -ge 5 ] && exit 0
+            sleep 5
+          done
+          exit 1
+      - name: Journaux en cas d'echec
+        if: failure()
+        run: |
+          kubectl get pods
+          for p in $(kubectl get pods -o name); do echo "== $p"; kubectl logs $p --tail=60; done

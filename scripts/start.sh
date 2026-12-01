@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Lance Kafka (Docker), Eureka, moniteur, superviseur et N philosophes (ports 9001..900N).
-# Usage : scripts/start.sh [GATE|SUPERVISE|SANS_VERROU|AVEC_VERROU|JETONS] [N] [options des philosophes...]
+# Usage : scripts/start.sh [GATE|SUPERVISE|SANS_VERROU|AVEC_VERROU|JETONS|ZOOKEEPER] [N] [options des philosophes...]
 # Interblocage force : scripts/start.sh SUPERVISE 5 --philo.penser-max-ms=0 --philo.pause-entre-fourchettes-ms=3000
 set -euo pipefail
 cd "$(dirname "$0")/.."
+export MSYS2_ARG_CONV_EXCL=/opt/   # Git Bash (Windows) : ne pas transformer les chemins /opt/... du conteneur
 MODE="${1:-GATE}"; N="${2:-5}"; shift $(( $# < 2 ? $# : 2 ))
 mkdir -p logs
 
@@ -11,12 +12,21 @@ if curl -s -o /dev/null http://localhost:8761 || curl -s -o /dev/null http://loc
   echo "Des services tournent deja. Lance d'abord scripts/stop.sh" >&2; exit 1
 fi
 : > logs/pids
-[ -f philosopher-service/target/philosopher-service-0.0.1-SNAPSHOT.jar ] || ./mvnw -q -DskipTests package
+# Maven installe de preference ; sinon le wrapper du projet
+[ -f philosopher-service/target/philosopher-service-0.0.1-SNAPSHOT.jar ] ||
+  { if command -v mvn > /dev/null; then mvn -q -DskipTests package; else ./mvnw -q -DskipTests package; fi; }
 
 echo "Kafka (docker compose)..."
 docker compose up -d kafka > /dev/null
+# ZooKeeper dans Docker, sauf si un serveur ecoute deja sur le port 2181
+if [ "$MODE" = ZOOKEEPER ] && ! (echo > /dev/tcp/localhost/2181) 2> /dev/null; then
+  docker compose up -d zookeeper > /dev/null
+fi
 # Kafka garde les messages : on vide le topic pour ne pas melanger avec l'execution precedente
-sleep 2
+for _ in $(seq 1 30); do
+  docker exec philo-kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list > /dev/null 2>&1 && break
+  sleep 1
+done
 docker exec philo-kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 \
   --delete --topic philosophes-evenements > /dev/null 2>&1 || true
 
@@ -41,4 +51,5 @@ for i in $(seq 1 "$N"); do
 done
 
 echo -e "\nTableau de bord : http://localhost:8080   Eureka : http://localhost:8761   Fourchettes : http://localhost:8081/fourchettes"
+echo "Sante d'un service : curl localhost:9001/actuator/health"
 echo "Console d'un philosophe : tail -f logs/philosophe-1.log    Arret : scripts/stop.sh"

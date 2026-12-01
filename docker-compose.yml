@@ -1,15 +1,19 @@
 # Kafka seul (pour scripts/start.sh) :   docker compose up -d kafka
 # Tout le systeme dans Docker (TP1 + TP Kafka) :
-#   ./mvnw -DskipTests package
-#   MODE=JETONS docker compose up -d --build        (MODE = GATE, SUPERVISE, SANS_VERROU, AVEC_VERROU, JETONS)
+#   mvn -DskipTests package
+#   MODE=JETONS docker compose up -d --build        (MODE = GATE, SUPERVISE, SANS_VERROU, AVEC_VERROU, JETONS, ZOOKEEPER)
 # Ports : tableau de bord 8080, Eureka 8761, superviseur 8081, philosophes 9001..9005, Kafka UI 8090
+# Journaux : docker compose logs -f philosophe1
 x-philosophe: &philosophe
   build: ./philosopher-service
-  depends_on: [kafka, eureka]
+  image: philosophes/philosopher-service:1.0
+  depends_on: [kafka, eureka, zookeeper]
+  restart: on-failure          # gestion des pannes : un conteneur qui plante est relance
 x-env: &env
   SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
   EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka:8761/eureka
   EUREKA_INSTANCE_PREFERIPADDRESS: "true"
+  PHILO_ZOOKEEPER: zookeeper:2181
 
 services:
   kafka:
@@ -38,23 +42,33 @@ services:
       KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
     depends_on: [kafka]
 
+  zookeeper:
+    image: zookeeper:3.9
+    ports: ["2181:2181"]
+
   eureka:
     build: ./eureka-server
+    image: philosophes/eureka-server:1.0
     ports: ["8761:8761"]
+    restart: on-failure
 
   monitor:
     build: ./monitor-service
+    image: philosophes/monitor-service:1.0
     ports: ["8080:8080"]
     environment: *env
     depends_on: [kafka, eureka]
+    restart: on-failure
 
   supervisor:
     build: ./supervisor-service
+    image: philosophes/supervisor-service:1.0
     ports: ["8081:8081"]
     environment:
       <<: *env
       SUPERVISEUR_DELAIMS: ${DELAI:-0}
     depends_on: [eureka]
+    restart: on-failure
 
   # 5 instances du MEME micro-service : meme port interne 9000, ports differents sur l'hote (TP1, partie 5)
   philosophe1: { <<: *philosophe, ports: ["9001:9000"], environment: { <<: *env, SERVER_PORT: 9000, PHILO_ID: 1, PHILO_MODE: "${MODE:-GATE}" } }

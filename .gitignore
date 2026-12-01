@@ -5,3 +5,7 @@ logs/
 *.iml
 .vscode/
 .DS_Store
+
+# documents de cours : gardes en local, pas sur GitHub
+tp/
+projet 2.pdf

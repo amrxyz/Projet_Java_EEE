@@ -51,12 +51,21 @@ public class Graphe {
         return s;
     }
 
+    // noeuds qui sont le depart d'au moins un arc
+    public static Set<Integer> sources(List<int[]> aretes) {
+        Set<Integer> s = new HashSet<>();
+        for (int[] a : aretes) s.add(a[0]);
+        return s;
+    }
+
     // Version sequentielle (parcours en largeur) pour verifier le resultat distribue
     public static boolean accessible(List<int[]> aretes, int s, int t) {
+        Map<Integer, List<Integer>> voisins = new HashMap<>();
+        for (int[] a : aretes) voisins.computeIfAbsent(a[0], k -> new ArrayList<>()).add(a[1]);
         Set<Integer> vus = new HashSet<>(Set.of(s));
         ArrayDeque<Integer> file = new ArrayDeque<>(vus);
         while (!file.isEmpty()) {
-            for (int v : successeurs(aretes, Set.of(file.poll()))) if (vus.add(v)) file.add(v);
+            for (int v : voisins.getOrDefault(file.poll(), List.of())) if (vus.add(v)) file.add(v);
         }
         return vus.contains(t);
     }
