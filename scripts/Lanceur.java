@@ -86,7 +86,7 @@ public class Lanceur {
         System.out.println("Démarrage (mode " + mode + ")...");
         lancer("eureka", "eureka-server");
         System.out.println("Démarrage de Kafka...");
-        if (executer(600, "docker", "compose", "up", "-d", "kafka") != 0) throw new IllegalStateException("Kafka n'a pas démarré");
+        demarrerKafka();
         String topics = "/opt/kafka/bin/kafka-topics.sh";
         // on vide les anciens evenements pour que le tableau de bord reparte de zero ; cette commande sert aussi a attendre Kafka
         attendre("Kafka", 60, () -> {
@@ -114,6 +114,20 @@ public class Lanceur {
         attendre("les 5 philosophes", 150, () -> lire("http://localhost:8080/etat").split("\"id\":", -1).length > 5);
         System.out.println("\nPRÊT (" + mode + "). Tableau de bord : http://localhost:8080");
         if (mode.equals("AVEC_VERROU")) System.out.println("Ordre de service : http://localhost:8081/deux/ordre");
+    }
+
+    // Docker vient parfois de redemarrer et n'est pas tout a fait pret : on reessaie 3 fois, et on affiche le vrai message d'erreur
+    static void demarrerKafka() throws Exception {
+        // Le conteneur philo-kafka existe peut-etre deja, cree depuis un autre dossier du projet (zip telecharge, copie...) :
+        // "docker compose up" echouerait avec "container name already in use". On reutilise alors celui qui existe.
+        if (executer(60, "docker", "start", "philo-kafka") == 0) return;
+        for (int essai = 1; ; essai++) {
+            if (executer(600, "docker", "compose", "up", "-d", "kafka") == 0) return;
+            String detail = Files.readString(LOGS.resolve("lanceur-commandes.log")).strip();
+            if (essai == 3) throw new IllegalStateException("Kafka n'a pas démarré :\n" + detail);
+            System.out.println("Kafka n'est pas encore prêt, nouvel essai dans 5 s...");
+            Thread.sleep(5000);
+        }
     }
 
     static void graphe() throws Exception {

@@ -29,7 +29,9 @@ echo "Demarrage (mode $MODE, $N philosophes)"
 lancer eureka eureka-server
 
 echo "Kafka (docker compose)..."
-docker compose up -d kafka > /dev/null
+# Le conteneur philo-kafka existe peut-etre deja, cree depuis un autre dossier du projet (zip telecharge, copie...) :
+# "docker compose up" echouerait avec "container name already in use". On reutilise alors celui qui existe.
+docker start philo-kafka > /dev/null 2>&1 || docker compose up -d kafka > /dev/null
 # Kafka garde les messages : on vide le topic pour ne pas melanger avec l'execution precedente.
 # Cette commande sert aussi a attendre que Kafka soit pret (on reessaie tant qu'il ne repond pas).
 for _ in $(seq 1 30); do
